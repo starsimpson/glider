@@ -16,6 +16,9 @@ in order to play.
   warm air gets, so each vent carries it only so high.
 - Touching the floor or the furniture just puffs and puts the glider back at
   the start of the room. Nothing is lost.
+- **A thick dark outline means "bump"**: the furniture and the floor have
+  one. Windows, pictures and cords are pale and can be flown straight past.
+  The walls and ceiling are safe to touch.
 - Through the door there's a chime, stars, and the next room's name.
   Each room flown through lights a star; after the last room, the house
   starts again.

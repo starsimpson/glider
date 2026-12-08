@@ -1,4 +1,7 @@
 // Drawing a room, its warm air and the glider, in room units.
+//
+// One rule for the eye: a thick dark outline means "bump". Furniture and the
+// floor have it; windows, pictures and cords are pale and have none.
 import { W, H, CEIL, FLOOR, WALL } from './physics.js';
 
 function rrect(ctx, x, y, w, h, r) {
@@ -19,13 +22,13 @@ function fillR(ctx, x, y, w, h, r, color) {
 
 // A framed picture: blank white until painted (img is a canvas or image).
 function drawPainting(ctx, p, img, t) {
-  ctx.strokeStyle = 'rgba(80,60,40,0.5)';
+  ctx.strokeStyle = 'rgba(80,60,40,0.22)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(p.x + 14, p.y - 8); ctx.lineTo(p.x + p.w / 2, p.y - 30); ctx.lineTo(p.x + p.w - 14, p.y - 8);
   ctx.stroke();
-  fillR(ctx, p.x - 12, p.y - 12, p.w + 24, p.h + 24, 6, '#b8862f');
-  fillR(ctx, p.x - 6, p.y - 6, p.w + 12, p.h + 12, 4, '#e2b55a');
+  fillR(ctx, p.x - 8, p.y - 8, p.w + 16, p.h + 16, 5, '#e0cba0');
+  fillR(ctx, p.x - 4, p.y - 4, p.w + 8, p.h + 8, 3, '#efe0c0');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(p.x, p.y, p.w, p.h);
   if (img) {
@@ -75,6 +78,10 @@ export function drawRoom(ctx, room, t, picture) {
     ctx.fillStyle = '#fff8ec';
     ctx.fillRect(win.x + win.w / 2 - 4, win.y, 8, win.h);
     ctx.fillRect(win.x, win.y + win.h / 2 - 4, win.w, 8);
+    // fade it into the wall: it's far away, nothing to bump into
+    ctx.globalAlpha = 0.5;
+    fillR(ctx, win.x - 11, win.y - 11, win.w + 22, win.h + 22, 11, room.wall);
+    ctx.globalAlpha = 1;
   }
 
   if (room.painting) drawPainting(ctx, room.painting, picture, t);
@@ -86,7 +93,10 @@ export function drawRoom(ctx, room, t, picture) {
   ctx.fillRect(0, FLOOR, W, H - FLOOR);
   ctx.fillStyle = 'rgba(0,0,0,0.08)';
   for (let x = 0; x < W; x += 120) ctx.fillRect(x, FLOOR, 3, H - FLOOR);
-  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  // the floor is a bump too, so it gets the same edge as the furniture
+  ctx.fillStyle = HALO;
+  ctx.fillRect(0, FLOOR - 4, W, 4);
+  ctx.fillStyle = EDGE;
   ctx.fillRect(0, FLOOR, W, 6);
 
   // Side walls: an opening on the left (where we came in) and the door out
@@ -102,7 +112,7 @@ export function drawRoom(ctx, room, t, picture) {
   ctx.strokeRect(W - WALL - 4, room.door.top, WALL + 8, room.door.bottom - room.door.top);
 
   for (const v of room.vents) drawVent(ctx, v, t);
-  for (const th of room.things) drawThing(ctx, th, t);
+  for (const th of room.things) drawSolid(ctx, th);
 }
 
 function drawVent(ctx, v, t) {
@@ -144,40 +154,91 @@ function drawVent(ctx, v, t) {
   for (let x = v.x - v.w / 2 + 20; x < v.x + v.w / 2 - 14; x += 12) ctx.fillRect(x, FLOOR, 5, 9);
 }
 
-function drawThing(ctx, th, t) {
+// ---- furniture -----------------------------------------------------------
+const EDGE = '#2b2d42';
+const HALO = 'rgba(255,255,255,0.85)';
+const PAD = 16;   // space around a thing for its outline
+const SHARP = 2;  // sprite pixels per room unit
+const sprites = new Map();
+
+function sheet(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * SHARP);
+  c.height = Math.ceil(h * SHARP);
+  return c;
+}
+
+// Draws a thing once, with a dark outline and a light halo around its shape,
+// and keeps the picture.
+function spriteOf(th) {
+  if (sprites.has(th)) return sprites.get(th);
+  const w = th.w + PAD * 2, h = th.h + PAD * 2;
+  const art = sheet(w, h), a = art.getContext('2d');
+  a.scale(SHARP, SHARP);
+  a.translate(PAD - th.x, PAD - th.y);
+  drawThing(a, th);
+
+  const out = sheet(w, h), o = out.getContext('2d');
+  for (const [color, r] of [[HALO, 9], [EDGE, 5]]) {
+    const shape = sheet(w, h), s = shape.getContext('2d');
+    for (let i = 0; i < 32; i++) {
+      const ang = (i / 32) * Math.PI * 2;
+      s.drawImage(art, Math.cos(ang) * r * SHARP, Math.sin(ang) * r * SHARP);
+    }
+    s.globalCompositeOperation = 'source-in';
+    s.fillStyle = color;
+    s.fillRect(0, 0, shape.width, shape.height);
+    o.drawImage(shape, 0, 0);
+  }
+  o.drawImage(art, 0, 0);
+  sprites.set(th, out);
+  return out;
+}
+
+function drawSolid(ctx, th) {
+  const w = th.w + PAD * 2, h = th.h + PAD * 2;
+  if (th.kind === 'lamp' || th.kind === 'mobile') {
+    // the cord can be flown through, so it stays faint
+    ctx.strokeStyle = 'rgba(80,80,90,0.3)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(th.x + th.w / 2, CEIL); ctx.lineTo(th.x + th.w / 2, th.y); ctx.stroke();
+  }
+  ctx.save();
+  ctx.beginPath(); ctx.rect(th.x - PAD, 0, w, FLOOR + 2); ctx.clip(); // stands on the floor
+  ctx.drawImage(spriteOf(th), th.x - PAD, th.y - PAD, w, h);
+  ctx.restore();
+}
+
+// The things themselves. Each fills its box and stays inside it.
+function drawThing(ctx, th) {
   const { x, y, w, h } = th;
   switch (th.kind) {
-    case 'bench':
-      fillR(ctx, x, y, w, 22, 6, '#7a4e2d');
-      fillR(ctx, x + 10, y + 18, 14, h - 18, 3, '#5e3b21');
-      fillR(ctx, x + w - 24, y + 18, 14, h - 18, 3, '#5e3b21');
-      fillR(ctx, x + 20, y - 26, 44, 28, 6, '#e07a5f'); // a hat left on it
-      fillR(ctx, x + 12, y - 4, 60, 8, 4, '#c8654c');
+    case 'bench': // a toy chest to sit on
+      fillR(ctx, x + 4, y + 10, w - 8, h - 10, 4, '#8f5d38');
+      fillR(ctx, x, y, w, 20, 6, '#b0764a');
+      fillR(ctx, x + w / 2 - 10, y + 16, 20, 16, 4, '#f2c14e');
+      break;
+    case 'ball':
+      ctx.fillStyle = '#e94f4f';
+      ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w / 2 - 8, -0.6, 0.9); ctx.stroke();
       break;
     case 'plant':
-    case 'ball':
-      if (th.kind === 'ball') {
-        ctx.fillStyle = '#e94f4f';
-        ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w / 2 - 3, -0.6, 0.9); ctx.stroke();
-        break;
-      }
-      fillR(ctx, x + w * 0.15, y + h * 0.55, w * 0.7, h * 0.45, 8, '#c9653d');
-      ctx.fillStyle = '#4f9d5d';
+      fillR(ctx, x + w * 0.1, y + h * 0.55, w * 0.8, h * 0.45, 8, '#c9653d');
       for (let i = 0; i < 5; i++) {
-        const a = -Math.PI / 2 + (i - 2) * 0.45 + Math.sin(t * 1.5 + i) * 0.04;
+        const a = -Math.PI / 2 + (i - 2) * 0.18;
+        ctx.fillStyle = i % 2 ? '#3f8a4f' : '#57a866';
         ctx.beginPath();
-        ctx.ellipse(x + w / 2 + Math.cos(a) * h * 0.22, y + h * 0.5 + Math.sin(a) * h * 0.3, 10, h * 0.25, a + Math.PI / 2, 0, Math.PI * 2);
+        ctx.ellipse(x + w / 2 + (i - 2) * w * 0.12, y + h * 0.33 + Math.abs(i - 2) * h * 0.03, w * 0.17, h * 0.31, a + Math.PI / 2, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
-    case 'table':
-      fillR(ctx, x, y, w, 20, 5, '#b5651d');
-      fillR(ctx, x + 12, y + 16, 14, h - 16, 3, '#8b4c16');
-      fillR(ctx, x + w - 26, y + 16, 14, h - 16, 3, '#8b4c16');
-      fillR(ctx, x + 40, y - 30, 40, 30, 8, '#ffffff'); // a cup
-      fillR(ctx, x + 120, y - 16, 70, 16, 8, '#f2c14e'); // a plate
+    case 'table': // a cloth down to the floor, so there's no gap to fly into
+      fillR(ctx, x + 6, y + 8, w - 12, h - 8, 4, '#e8704f');
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let sx = x + 26; sx < x + w - 24; sx += 40) ctx.fillRect(sx, y + 20, 16, h - 20);
+      fillR(ctx, x, y, w, 22, 6, '#f08a6b');
       break;
     case 'fridge':
       fillR(ctx, x, y, w, h, 14, '#f4f7f8');
@@ -188,37 +249,27 @@ function drawThing(ctx, th, t) {
       fillR(ctx, x + 12, y + h * 0.35 + 30, 8, 70, 4, '#9aa6ab');
       fillR(ctx, x + 50, y + h * 0.5, 30, 36, 4, '#f6d55c'); // a drawing stuck on it
       break;
-    case 'lamp': {
-      ctx.strokeStyle = '#555'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(x + w / 2, CEIL); ctx.lineTo(x + w / 2, y); ctx.stroke();
-      ctx.fillStyle = '#e9c46a';
+    case 'lamp':
+      ctx.fillStyle = '#f2b632';
       ctx.beginPath();
-      ctx.moveTo(x + w * 0.25, y); ctx.lineTo(x + w * 0.75, y);
+      ctx.moveTo(x + w * 0.22, y); ctx.lineTo(x + w * 0.78, y);
       ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,240,170,0.9)';
-      ctx.beginPath(); ctx.arc(x + w / 2, y + h, 9, 0, Math.PI); ctx.fill();
+      fillR(ctx, x + 4, y + h - 8, w - 8, 8, 3, '#fff0aa');
       break;
-    }
-    case 'mobile': {
-      ctx.strokeStyle = '#777'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x + w / 2, CEIL); ctx.lineTo(x + w / 2, y); ctx.stroke();
-      const sway = Math.sin(t * 1.2) * 0.15;
-      ctx.save(); ctx.translate(x + w / 2, y); ctx.rotate(sway);
-      ctx.fillStyle = '#7b6cc4'; ctx.fillRect(-w / 2, 0, w, 4);
+    case 'mobile': // a hanging cloud with a star on it
+      fillR(ctx, x, y + h * 0.4, w, h * 0.6, h * 0.3, '#9d8fe0');
+      ctx.fillStyle = '#9d8fe0';
+      ctx.beginPath(); ctx.arc(x + w * 0.35, y + h * 0.42, h * 0.36, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + w * 0.62, y + h * 0.4, h * 0.4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffd24a';
-      for (const sx of [-w / 2 + 6, w / 2 - 6]) {
-        ctx.beginPath(); ctx.moveTo(sx, 4); ctx.lineTo(sx, h - 14); ctx.stroke();
-        star(ctx, sx, h - 8, 10);
-      }
-      ctx.restore();
+      star(ctx, x + w / 2, y + h * 0.58, 13);
       break;
-    }
     case 'sofa':
-      fillR(ctx, x, y + 20, w, h - 30, 16, '#5b8fb9');
-      fillR(ctx, x - 6, y + 40, 26, h - 40, 10, '#4b7aa0');
-      fillR(ctx, x + w - 20, y + 40, 26, h - 40, 10, '#4b7aa0');
-      fillR(ctx, x + 20, y, w - 40, 40, 12, '#6fa3cc');
-      fillR(ctx, x + 30, y + 20, 34, 30, 8, '#f2a65a'); // cushion
+      fillR(ctx, x + 6, y, w - 12, h, 14, '#6fa3cc');
+      fillR(ctx, x + 14, y + 52, w - 28, h - 52, 8, '#5b8fb9');
+      fillR(ctx, x, y + 34, 28, h - 34, 10, '#4b7aa0');
+      fillR(ctx, x + w - 28, y + 34, 28, h - 34, 10, '#4b7aa0');
+      fillR(ctx, x + 36, y + 22, 34, 32, 8, '#f2a65a'); // cushion
       break;
     case 'shelf': {
       fillR(ctx, x, y, w, h, 6, '#8d5b3a');
@@ -238,14 +289,13 @@ function drawThing(ctx, th, t) {
       }
       break;
     }
-    case 'bed':
-      fillR(ctx, x, y + 30, w, h - 50, 10, '#f1f1f6');
-      fillR(ctx, x, y + 50, w, h - 70, 10, '#9fb4e6');
-      fillR(ctx, x - 10, y - 10, 20, h + 10, 6, '#6c74a3');
-      fillR(ctx, x + w - 10, y + 20, 20, h - 20, 6, '#6c74a3');
-      fillR(ctx, x + 16, y + 12, 60, 26, 12, '#ffffff'); // pillow
-      fillR(ctx, x + 20, y + h - 22, 12, 22, 3, '#4d5486');
-      fillR(ctx, x + w - 32, y + h - 22, 12, 22, 3, '#4d5486');
+    case 'bed': // a big puffy blanket, right up to the top of the box
+      fillR(ctx, x + 8, y + 4, w - 16, h - 8, 14, '#f1f1f6');
+      fillR(ctx, x + 76, y + 4, w - 84, h - 22, 14, '#8ea7e8');
+      fillR(ctx, x + 22, y + 14, 50, 28, 12, '#ffffff'); // pillow
+      fillR(ctx, x + 8, y + h - 26, w - 16, 26, 4, '#6c74a3');
+      fillR(ctx, x, y, 18, h, 6, '#6c74a3');
+      fillR(ctx, x + w - 18, y, 18, h, 6, '#6c74a3');
       break;
     case 'wardrobe':
       fillR(ctx, x, y, w, h, 8, '#a47551');
@@ -253,7 +303,6 @@ function drawThing(ctx, th, t) {
       ctx.beginPath(); ctx.moveTo(x + w / 2, y + 10); ctx.lineTo(x + w / 2, y + h - 30); ctx.stroke();
       fillR(ctx, x + w / 2 - 14, y + h * 0.45, 6, 30, 3, '#f2d29b');
       fillR(ctx, x + w / 2 + 8, y + h * 0.45, 6, 30, 3, '#f2d29b');
-      fillR(ctx, x + 20, y - 40, 50, 40, 6, '#d9b38c'); // a box on top
       break;
     case 'blocks': {
       const colors = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#e9c46a'];

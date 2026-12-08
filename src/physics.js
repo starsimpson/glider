@@ -12,14 +12,14 @@ export const FLOOR = 680;  // top of the floor
 export const WALL = 30;    // thickness of the side walls
 
 export const T = {
-  gravity: 110,      // sinking pull when drifting
-  glideGravity: 125, // a little more when gliding to a side
+  gravity: 107,      // sinking pull when drifting
+  glideGravity: 122, // a little more when gliding to a side
   drag: 1.6,         // air resistance on up/down speed
   glide: 190,        // sideways speed while a side is held
   drift: 35,         // sideways speed when nothing is held
-  turn: 2.2,         // how quickly sideways speed changes
+  turn: 2.3,         // how quickly sideways speed changes
   maxRise: 220,
-  radius: 13,        // the glider's size for bumping into things
+  radius: 12,        // the glider's size for bumping into things
 };
 
 export function makeGlider(room) {
@@ -46,8 +46,13 @@ function hits(x, y, r, b) {
   return (x - cx) ** 2 + (y - cy) ** 2 < r * r;
 }
 
+// Things with rounded or slanted corners bump a little inside their box
+// [each side, top], so the empty corners don't count.
+const INSET = { plant: [8, 10], ball: [9, 8], lamp: [8, 0], mobile: [6, 5] };
+
 export function boxOf(thing) {
-  return thing.hit || thing;
+  const [dx, dy] = INSET[thing.kind] || [0, 0];
+  return { x: thing.x + dx, y: thing.y + dy, w: thing.w - 2 * dx, h: thing.h - dy };
 }
 
 // Moves the glider by dt seconds. input is -1 (left), 0 or 1 (right).

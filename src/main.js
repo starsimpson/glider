@@ -47,6 +47,20 @@ canvas.addEventListener('pointermove', (e) => {
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(ev, (e) => held.delete(e.pointerId));
 }
+// Arrow keys do the same, for trying it out on a laptop.
+const KEYS = { ArrowLeft: -1, ArrowRight: 1 };
+window.addEventListener('keydown', (e) => {
+  const side = KEYS[e.key];
+  if (!side || isOpen()) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  sound.wake();
+  held.delete(e.key);
+  held.set(e.key, side);
+  if (state === 'wait') { state = 'fly'; sound.start(); }
+});
+window.addEventListener('keyup', (e) => held.delete(e.key));
+window.addEventListener('blur', () => held.clear());
 for (const ev of ['gesturestart', 'contextmenu', 'touchmove']) {
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }

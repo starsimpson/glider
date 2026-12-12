@@ -14,6 +14,7 @@ in order to play.
 - The glider always sinks a little. **Wait in the warm air** (the wavy
   orange stream above a vent) to rise. The higher it goes, the weaker the
   warm air gets, so each vent carries it only so high.
+- On a laptop, the **← and → arrow keys** do the same as touching each side.
 - Touching the floor or the furniture just puffs and puts the glider back at
   the start of the room. Nothing is lost.
 - **A thick dark outline means "bump"**: the furniture and the floor have
